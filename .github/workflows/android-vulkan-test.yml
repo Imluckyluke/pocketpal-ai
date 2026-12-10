@@ -52,7 +52,7 @@ jobs:
         run: |
           corepack yarn install --frozen-lockfile
           bash scripts/prepare-android-vulkan.sh
-          corepack yarn test --runInBand --forceExit src/utils/__tests__/deviceSelection.test.ts src/utils/__tests__/flashAttnCompatibility.test.ts
+          corepack yarn test --coverage=false --runInBand --forceExit src/utils/__tests__/deviceSelection.test.ts src/utils/__tests__/flashAttnCompatibility.test.ts
 
       - name: Build and verify a side-by-side package
         run: |
