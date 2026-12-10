@@ -1,8 +1,9 @@
 buildscript {
     ext {
-        buildToolsVersion = "37.0.0"
+        def vulkanTest = project.findProperty('pocketpalVulkanTest') == 'true'
+        buildToolsVersion = vulkanTest ? "36.0.0" : "37.0.0"
         minSdkVersion = 24
-        compileSdkVersion = 37
+        compileSdkVersion = vulkanTest ? 36 : 37
         targetSdkVersion = 36
         ndkVersion = "27.3.13750724"
         kotlinVersion = "2.2.0"

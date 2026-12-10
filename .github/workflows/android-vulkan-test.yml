@@ -38,7 +38,7 @@ jobs:
 
       - name: Set up Android and Vulkan toolchains
         run: |
-          sdkmanager 'platforms;android-37' 'build-tools;37.0.0' 'ndk;27.3.13750724'
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.3.13750724'
           cmake_version=3.31.6
           vk_version=1.4.350.1
           curl -fsSLo "$RUNNER_TEMP/cmake.tar.gz" "https://github.com/Kitware/CMake/releases/download/v${cmake_version}/cmake-${cmake_version}-linux-x86_64.tar.gz"
@@ -52,7 +52,7 @@ jobs:
         run: |
           corepack yarn install --frozen-lockfile
           bash scripts/prepare-android-vulkan.sh
-          corepack yarn test --runInBand src/utils/__tests__/deviceSelection.test.ts src/utils/__tests__/flashAttnCompatibility.test.ts
+          corepack yarn test --runInBand --forceExit src/utils/__tests__/deviceSelection.test.ts src/utils/__tests__/flashAttnCompatibility.test.ts
 
       - name: Build and verify a side-by-side package
         run: |
@@ -62,7 +62,7 @@ jobs:
           touch .env
           (cd android && ./gradlew :app:assembleProdRelease --no-daemon --max-workers=2)
           cp android/app/build/outputs/apk/prod/release/app-prod-release.apk PocketPal-Vulkan-arm64.apk
-          sdk_tools="$ANDROID_HOME/build-tools/37.0.0"
+          sdk_tools="$ANDROID_HOME/build-tools/36.0.0"
           "$sdk_tools/apksigner" verify PocketPal-Vulkan-arm64.apk
           "$sdk_tools/aapt" dump badging PocketPal-Vulkan-arm64.apk | grep "package: name='com.pocketpalai.vulkan'"
           zipinfo -1 PocketPal-Vulkan-arm64.apk > apk-entries.txt
