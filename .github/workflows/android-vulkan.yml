@@ -35,7 +35,8 @@ jobs:
         run: |
           set -eu
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          "$sdk" --install 'ndk;27.3.13750724' 'platforms;android-37' 'build-tools;37.0.0'
+          # Android Gradle Plugin resolves the SDK platform using its revision-aware ID.
+          "$sdk" --install 'ndk;27.3.13750724'
           vk="$RUNNER_TEMP/Vulkan-Headers"
           spv="$RUNNER_TEMP/SPIRV-Headers"
           clone_latest() {
