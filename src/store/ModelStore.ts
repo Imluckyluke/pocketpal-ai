@@ -34,7 +34,10 @@ import {
   unpairedDraftCandidate,
 } from './draftResolution';
 import {checkGpuSupport} from '../utils/deviceCapabilities';
-import {resolveDeviceSelection} from '../utils/deviceSelection';
+import {
+  isVulkanDeviceName,
+  resolveDeviceSelection,
+} from '../utils/deviceSelection';
 import {
   deepMerge,
   getSHA256Hash,
@@ -3386,6 +3389,14 @@ class ModelStore {
   };
 
   private async initializeGpuSettings() {
+    // Do not probe the Vulkan driver during app launch. An explicit selection
+    // is validated by resolveDeviceSelection when a model is loaded instead.
+    if (
+      Platform.OS === 'android' &&
+      this.contextInitParams.devices?.some(isVulkanDeviceName)
+    ) {
+      return;
+    }
     const gpuCapabilities = await checkGpuSupport();
 
     // If GPU is not supported but currently enabled, disable it

@@ -5,7 +5,7 @@
 
 import {Platform} from 'react-native';
 import {CacheType} from './types';
-import {getAvailableDevices} from './deviceSelection';
+import {getAvailableDevices, isVulkanDeviceName} from './deviceSelection';
 
 export type FlashAttnType = 'auto' | 'on' | 'off';
 export type BackendType =
@@ -44,7 +44,7 @@ export async function inferBackendType(
     }
 
     if (Platform.OS === 'android') {
-      return /^Vulkan\d+$/.test(primaryDevice) ? 'vulkan' : 'opencl';
+      return isVulkanDeviceName(primaryDevice) ? 'vulkan' : 'opencl';
     }
 
     // Fallback to cpu for unknown devices (on iOS)

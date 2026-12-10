@@ -53,6 +53,10 @@ export function isVulkanDevice(device: NativeBackendDeviceInfo): boolean {
   );
 }
 
+export function isVulkanDeviceName(name: string): boolean {
+  return /^Vulkan\d+$/.test(name);
+}
+
 export async function resolveDeviceSelection(selection: {
   devices?: string[];
   n_gpu_layers?: number;
@@ -69,7 +73,9 @@ export async function resolveDeviceSelection(selection: {
   }
   if (
     Platform.OS !== 'android' ||
-    !snapshot.devices?.some(name => /^(HTP|Vulkan)/.test(name))
+    !snapshot.devices?.some(
+      name => name.startsWith('HTP') || isVulkanDeviceName(name),
+    )
   ) {
     return snapshot;
   }
