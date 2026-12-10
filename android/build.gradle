@@ -2,7 +2,8 @@ buildscript {
     ext {
         def vulkanTest = project.findProperty('pocketpalVulkanTest') == 'true'
         buildToolsVersion = vulkanTest ? "36.0.0" : "37.0.0"
-        minSdkVersion = 24
+        // The Android NDK exposes Vulkan 1.1 loader symbols from API 28.
+        minSdkVersion = vulkanTest ? 28 : 24
         compileSdkVersion = vulkanTest ? 36 : 37
         targetSdkVersion = 36
         ndkVersion = "27.3.13750724"
