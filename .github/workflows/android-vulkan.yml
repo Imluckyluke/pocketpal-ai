@@ -30,6 +30,12 @@ jobs:
           node-version: '22.21.0'
           cache: yarn
       - run: yarn install --frozen-lockfile
+      - name: Use the runner's provisioned JDK
+        run: |
+          # React Native's Gradle plugin requests Java 17, already installed above.
+          # The optional resolver is only needed to download missing JDKs.
+          sed -i '/^plugins { id("org.gradle.toolchains.foojay-resolver-convention").version("1.0.0") }$/d' \
+            node_modules/@react-native/gradle-plugin/settings.gradle.kts
       - run: yarn test --runInBand --coverage=false src/utils/__tests__/deviceSelection.test.ts
       - name: Prepare Kotlin, Vulkan headers and shader toolchain
         run: |
