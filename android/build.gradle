@@ -1,7 +1,8 @@
 buildscript {
     ext {
         buildToolsVersion = "37.0.0"
-        minSdkVersion = 24
+        // Vulkan uses loader entry points that aren't exported by the API 24 NDK stub.
+        minSdkVersion = project.findProperty('pocketpalStandaloneVulkan') == 'true' ? 30 : 24
         compileSdkVersion = 37
         targetSdkVersion = 36
         ndkVersion = "27.3.13750724"
