@@ -30,7 +30,7 @@ jobs:
           node-version: '22.21.0'
           cache: yarn
       - run: yarn install --frozen-lockfile
-      - run: yarn test --runInBand src/utils/__tests__/deviceSelection.test.ts
+      - run: yarn test --runInBand --coverage=false src/utils/__tests__/deviceSelection.test.ts
       - name: Prepare Kotlin, Vulkan headers and shader toolchain
         run: |
           set -eu
