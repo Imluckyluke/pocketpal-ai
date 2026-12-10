@@ -32,6 +32,9 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
 
       - name: Set up Android and Vulkan toolchains
         run: |
