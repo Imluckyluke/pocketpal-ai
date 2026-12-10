@@ -1,7 +1,11 @@
 import {Platform} from 'react-native';
 import {getBackendDevicesInfo} from 'llama.rn';
 
-import {getDeviceOptions, resolveDeviceSelection} from '../deviceSelection';
+import {
+  getDeviceOptions,
+  resolveDeviceSelection,
+  validateModelQuantizationForDevice,
+} from '../deviceSelection';
 
 const discover = getBackendDevicesInfo as jest.Mock;
 const device = (deviceName: string) => ({
@@ -118,6 +122,22 @@ describe('Hexagon device selection', () => {
       devices: ['Adreno (TM) 840'],
       n_gpu_layers: 99,
       valid_flash_attn_types: ['off'],
+    });
+  });
+
+  it('offers Vulkan separately and does not apply OpenCL quantization limits', async () => {
+    discover.mockResolvedValue([{...device('Vulkan0'), type: 'gpu', backend: 'Vulkan'}]);
+    const options = await getDeviceOptions();
+    expect(options.map(option => option.id)).toEqual(['cpu', 'vulkan']);
+    const selected = {devices: ['Vulkan0'], n_gpu_layers: 33};
+    expect(await resolveDeviceSelection(selected)).toEqual(selected);
+    expect(validateModelQuantizationForDevice('Qwen3.5-4B-Q4_K_M.gguf', options[1])).toEqual({valid: true});
+  });
+
+  it('uses CPU when the selected Vulkan device is unavailable', async () => {
+    expect(await resolveDeviceSelection({devices: ['Vulkan0'], n_gpu_layers: 99})).toEqual({
+      devices: ['CPU'],
+      n_gpu_layers: 0,
     });
   });
 });

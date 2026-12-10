@@ -6,7 +6,10 @@ apply plugin: "com.facebook.react"
 // Add the Google Services plugin dependency
 // This is used exclusively for sending benchmarks (with user consent) to Hugging Face Spaces via Firebase.
 // Firebase is used for App Check functionality, allowing unauthenticated users to submit their benchmark data securely.
-apply plugin: "com.google.gms.google-services"
+def standaloneVulkan = providers.gradleProperty('pocketpalStandaloneVulkan').orNull == 'true'
+if (!standaloneVulkan) {
+    apply plugin: "com.google.gms.google-services"
+}
 
 apply from: "../../node_modules/react-native-config/android/dotenv.gradle"
 
@@ -93,7 +96,11 @@ android {
         versionCode 163
         versionName "1.25.1"
         ndk {
-            abiFilters "arm64-v8a", "x86_64"
+            if (standaloneVulkan) {
+                abiFilters "arm64-v8a"
+            } else {
+                abiFilters "arm64-v8a", "x86_64"
+            }
         }
     }
     externalNativeBuild {
@@ -174,6 +181,10 @@ android {
     productFlavors {
         prod {
             dimension "distribution"
+            if (standaloneVulkan) {
+                applicationIdSuffix ".vulkan"
+                resValue "string", "build_config_package", "com.pocketpal"
+            }
             // applicationId stays as defaultConfig: com.pocketpalai
         }
         e2e {
@@ -272,4 +283,3 @@ project.ext.vectoricons = [
 ]
 
 apply from: file("../../node_modules/react-native-vector-icons/fonts.gradle")
-

@@ -10,7 +10,7 @@ import {getBackendDevicesInfo, NativeBackendDeviceInfo} from 'llama.rn';
  * Device option for UI selection
  */
 export interface DeviceOption {
-  id: 'auto' | 'gpu' | 'hexagon' | 'cpu';
+  id: 'auto' | 'gpu' | 'vulkan' | 'hexagon' | 'cpu';
   label: string;
   description: string;
   devices?: string[]; // undefined for auto-select or CPU
@@ -45,6 +45,10 @@ function selectHexagonDevice(devices: NativeBackendDeviceInfo[]) {
   );
 }
 
+function isVulkanDevice(device: NativeBackendDeviceInfo) {
+  return /^Vulkan\d+$/i.test(device.deviceName ?? '');
+}
+
 export async function resolveDeviceSelection(selection: {
   devices?: string[];
   n_gpu_layers?: number;
@@ -58,6 +62,18 @@ export async function resolveDeviceSelection(selection: {
       (snapshot.devices.length === 1 && snapshot.devices[0] === 'CPU'))
   ) {
     return {devices: ['CPU'], n_gpu_layers: 0};
+  }
+  if (
+    Platform.OS === 'android' &&
+    snapshot.devices?.some(name => /^Vulkan\d+$/i.test(name))
+  ) {
+    const device = (await getAvailableDevices()).find(
+      candidate =>
+        isVulkanDevice(candidate) &&
+        candidate.deviceName &&
+        snapshot.devices?.includes(candidate.deviceName),
+    );
+    return device ? snapshot : {devices: ['CPU'], n_gpu_layers: 0};
   }
   if (
     Platform.OS !== 'android' ||
@@ -128,7 +144,8 @@ export async function getDeviceOptions(): Promise<DeviceOption[]> {
   // Android: Build options based on available devices
   const devices = await getAvailableDevices();
   const hexagonDevice = selectHexagonDevice(devices);
-  const gpuDev = devices.find(d => d.type === 'gpu');
+  const vulkanDev = devices.find(isVulkanDevice);
+  const gpuDev = devices.find(d => d.type === 'gpu' && !isVulkanDevice(d));
 
   // Option 1: CPU (always available, recommended for reliability)
   // CPU supports all flash attention types
@@ -158,6 +175,20 @@ export async function getDeviceOptions(): Promise<DeviceOption[]> {
       tag: 'Fastest',
       platform: 'android',
       deviceInfo: gpuDev,
+    });
+  }
+
+  if (vulkanDev?.deviceName) {
+    options.push({
+      id: 'vulkan',
+      label: 'GPU (Vulkan)',
+      description: 'Vulkan GPU acceleration',
+      devices: [vulkanDev.deviceName],
+      n_gpu_layers: 99,
+      default_flash_attn_type: 'off',
+      valid_flash_attn_types: ['off'],
+      platform: 'android',
+      deviceInfo: vulkanDev,
     });
   }
 

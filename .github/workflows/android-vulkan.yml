@@ -1,0 +1,93 @@
+name: Android Vulkan APK
+
+on:
+  push:
+    branches: [android-vulkan]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      RNLLAMA_SKIP_POSTINSTALL: '1'
+      ORG_GRADLE_PROJECT_rnllamaBuildFromSource: 'true'
+      ORG_GRADLE_PROJECT_rnllamaVariants: rnllama,rnllama_v8,rnllama_v8_2,rnllama_v8_2_dotprod,rnllama_v8_2_dotprod_i8mm
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.21.0'
+          cache: yarn
+      - run: yarn install --frozen-lockfile
+      - run: yarn test --runInBand src/utils/__tests__/deviceSelection.test.ts
+      - name: Prepare Kotlin, Vulkan headers and shader toolchain
+        run: |
+          set -eu
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdk" --install 'ndk;27.3.13750724' 'platforms;android-37' 'build-tools;37.0.0'
+          vk="$RUNNER_TEMP/Vulkan-Headers"
+          spv="$RUNNER_TEMP/SPIRV-Headers"
+          clone_latest() {
+            local repo=$1 pattern=$2 destination=$3 tag
+            tag=$(git ls-remote --tags --refs "$repo" "$pattern" | sed 's#.*refs/tags/##' | sort -V | tail -n1)
+            git clone --depth 1 --branch "$tag" "$repo" "$destination"
+          }
+          clone_latest https://github.com/KhronosGroup/Vulkan-Headers.git 'v1.*' "$vk"
+          clone_latest https://github.com/KhronosGroup/SPIRV-Headers.git 'vulkan-sdk-*' "$spv"
+          cmake -S "$spv" -B "$spv/build" -DCMAKE_INSTALL_PREFIX="$spv/install"
+          cmake --install "$spv/build"
+          ggml=node_modules/llama.rn/vendor/llama.cpp/ggml
+          if [ ! -f "$ggml/src/ggml-vulkan/CMakeLists.txt" ]; then
+            # npm excludes this backend. Match the exact llama.rn vendored llama.cpp revision.
+            commit=af6b5243d6871923dfecbe06814bd566d9dc383b
+            curl -fsSL "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/$commit" -o "$RUNNER_TEMP/llama.tar.gz"
+            tar -xf "$RUNNER_TEMP/llama.tar.gz" --strip-components=2 -C "$ggml" "llama.cpp-$commit/ggml/src/ggml-vulkan"
+          fi
+          echo "POCKETPAL_VULKAN_HEADERS=$vk/include" >> "$GITHUB_ENV"
+          echo "POCKETPAL_SPIRV_INCLUDE=$spv/include" >> "$GITHUB_ENV"
+          echo "POCKETPAL_SPIRV_CMAKE=$spv/install/share/cmake/SPIRV-Headers" >> "$GITHUB_ENV"
+          echo "POCKETPAL_GLSLC=$ANDROID_HOME/ndk/27.3.13750724/shader-tools/linux-x86_64/glslc" >> "$GITHUB_ENV"
+          python3 scripts/enable-android-vulkan.py
+          cat > .env <<'EOF'
+          APP_URL=pocketpal://app
+          ENABLE_OFFLINE_MODE=true
+          ENABLE_PALSHUB_INTEGRATION=false
+          ENABLE_AUTHENTICATION=false
+          EOF
+      - name: Build arm64 release
+        working-directory: android
+        run: ./gradlew --no-daemon :app:assembleProdRelease -PreactNativeArchitectures=arm64-v8a -PpocketpalStandaloneVulkan=true
+      - name: Verify and sign
+        env:
+          APK_KEYSTORE: ${{ secrets.VULKAN_KEYSTORE }}
+          APK_KEY_PASSWORD: ${{ secrets.VULKAN_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/prod/release/app-prod-release.apk
+          unzip -p "$apk" lib/arm64-v8a/librnllama_v8_2_dotprod_i8mm.so > "$RUNNER_TEMP/librnllama.so"
+          readelf -d "$RUNNER_TEMP/librnllama.so" | grep -F 'Shared library: [libvulkan.so]'
+          umask 077
+          ks=$(mktemp)
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$APK_KEYSTORE" | base64 -d > "$ks"
+          signer="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          "$signer" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias vulkan --ks-pass env:APK_KEY_PASSWORD \
+            --v4-signing-enabled false --out PocketPal-Vulkan-arm64.apk "$apk"
+          "$signer" verify --verbose --print-certs PocketPal-Vulkan-arm64.apk
+          sha256sum PocketPal-Vulkan-arm64.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PocketPal-Vulkan-arm64
+          path: PocketPal-Vulkan-arm64.apk
+          if-no-files-found: error
