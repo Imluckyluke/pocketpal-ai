@@ -88,7 +88,11 @@ import {type AvailableLanguage, languageDisplayNames, t} from '../../locales';
 import {asrTierHint, asrTierLabel} from '../../utils/asrTierLabel';
 import {checkGpuSupport} from '../../utils/deviceCapabilities';
 import {exportLegacyChatSessions} from '../../utils/exportUtils';
-import {getDeviceOptions, DeviceOption} from '../../utils/deviceSelection';
+import {
+  getDeviceOptions,
+  DeviceOption,
+  isVulkanDeviceName,
+} from '../../utils/deviceSelection';
 import {
   inferBackendType,
   getAllowedCacheTypeKOptions,
@@ -325,6 +329,9 @@ export const SettingsScreen: React.FC = observer(() => {
     if (devices[0].startsWith('HTP')) {
       return 'hexagon';
     }
+    if (isVulkanDeviceName(devices[0])) {
+      return 'vulkan';
+    }
 
     // GPU device (Adreno, etc.)
     return 'gpu';
@@ -332,6 +339,9 @@ export const SettingsScreen: React.FC = observer(() => {
 
   const handleDeviceSelect = (option: DeviceOption) => {
     modelStore.setDevices(option.devices);
+    if (option.id === 'vulkan' && !modelStore.contextInitParams.n_gpu_layers) {
+      modelStore.setNGPULayers(option.n_gpu_layers);
+    }
 
     // Only update flash attention if current value is not valid for the selected device
     const currentFlashAttn =

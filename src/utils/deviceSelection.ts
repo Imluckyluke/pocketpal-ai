@@ -45,8 +45,12 @@ function selectHexagonDevice(devices: NativeBackendDeviceInfo[]) {
   );
 }
 
+export function isVulkanDeviceName(name?: string) {
+  return /^Vulkan\d+$/i.test(name ?? '');
+}
+
 function isVulkanDevice(device: NativeBackendDeviceInfo) {
-  return /^Vulkan\d+$/i.test(device.deviceName ?? '');
+  return isVulkanDeviceName(device.deviceName);
 }
 
 export async function resolveDeviceSelection(selection: {
@@ -65,7 +69,7 @@ export async function resolveDeviceSelection(selection: {
   }
   if (
     Platform.OS === 'android' &&
-    snapshot.devices?.some(name => /^Vulkan\d+$/i.test(name))
+    snapshot.devices?.some(isVulkanDeviceName)
   ) {
     const device = (await getAvailableDevices()).find(
       candidate =>

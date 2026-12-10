@@ -34,7 +34,10 @@ import {
   unpairedDraftCandidate,
 } from './draftResolution';
 import {checkGpuSupport} from '../utils/deviceCapabilities';
-import {resolveDeviceSelection} from '../utils/deviceSelection';
+import {
+  isVulkanDeviceName,
+  resolveDeviceSelection,
+} from '../utils/deviceSelection';
 import {
   deepMerge,
   getSHA256Hash,
@@ -3386,6 +3389,14 @@ class ModelStore {
   };
 
   private async initializeGpuSettings() {
+    if (
+      Platform.OS === 'android' &&
+      this.contextInitParams.devices?.some(isVulkanDeviceName)
+    ) {
+      // The legacy hardware check is specific to Adreno OpenCL, not Vulkan.
+      // The persisted Vulkan device is validated again before native model load.
+      return;
+    }
     const gpuCapabilities = await checkGpuSupport();
 
     // If GPU is not supported but currently enabled, disable it
