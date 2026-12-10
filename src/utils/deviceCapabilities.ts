@@ -2,6 +2,7 @@ import {Platform} from 'react-native';
 import DeviceInfo from 'react-native-device-info';
 import NativeHardwareInfo from '../specs/NativeHardwareInfo';
 import type {CPUInfo, GPUInfo} from '../specs/NativeHardwareInfo';
+import {getAvailableDevices, isVulkanDevice} from './deviceSelection';
 
 /**
  * Device GPU capabilities result
@@ -52,7 +53,7 @@ export interface CpuInfo {
  *
  * Requirements:
  * - iOS: Requires iOS 18 or higher for Metal acceleration
- * - Android: Requires Adreno GPU + i8mm CPU feature + dotprod CPU feature for OpenCL
+ * - Android: A usable Vulkan backend, or Adreno + i8mm + dotprod for OpenCL
  *
  * @returns Promise<GpuCapabilities> GPU support status and details
  */
@@ -82,6 +83,10 @@ export async function checkGpuSupport(): Promise<GpuCapabilities> {
       },
     };
   } else if (Platform.OS === 'android') {
+    if ((await getAvailableDevices()).some(isVulkanDevice)) {
+      return {isSupported: true};
+    }
+
     // Android requires Adreno GPU + i8mm + dotprod CPU features for OpenCL
     try {
       const [gpuInfo, cpuInfo] = await Promise.all([

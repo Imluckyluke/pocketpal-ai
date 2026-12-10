@@ -1,0 +1,124 @@
+diff --git a/node_modules/llama.rn/android/build.gradle b/node_modules/llama.rn/android/build.gradle
+index 974aa85..a225685 100644
+--- a/node_modules/llama.rn/android/build.gradle
++++ b/node_modules/llama.rn/android/build.gradle
+@@ -139,6 +139,11 @@ android {
+     targetSdkVersion getExtOrIntegerDefault("targetSdkVersion")
+     buildConfigField "boolean", "IS_NEW_ARCHITECTURE_ENABLED", isNewArchitectureEnabled().toString()
+     def rnllamaBuildFromSourceFlag = isRNLlamaBuildFromSource ? "ON" : "OFF"
++    def vulkanEnabled = (project.findProperty("rnllamaVulkan") ?: "false").toString() == "true"
++    if (vulkanEnabled && !isRNLlamaBuildFromSource) {
++      throw new GradleException("rnllamaVulkan requires rnllamaBuildFromSource=true")
++    }
++    buildConfigField "boolean", "RNLLAMA_VULKAN_ENABLED", vulkanEnabled.toString()
+     def homeDir = System.getProperty("user.home")
+     def hexagonSdkRoot = System.getenv('HEXAGON_SDK_ROOT') ?: "${homeDir}/.hexagon-sdk/6.7.0.0"
+     def hexagonToolsRoot = System.getenv('HEXAGON_TOOLS_ROOT') ?: "${homeDir}/.hexagon-sdk/6.7.0.0/tools/HEXAGON_Tools/21.0.04"
+@@ -146,6 +151,7 @@ android {
+     def cmakeArgs = [
+       "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
+       "-DRNLLAMA_BUILD_FROM_SOURCE=${rnllamaBuildFromSourceFlag}",
++      "-DRNLLAMA_VULKAN=${vulkanEnabled ? 'ON' : 'OFF'}",
+       "-DANDROID_STL=c++_shared",
+       "-DREACT_NATIVE_MINOR_VERSION=${REACT_NATIVE_MINOR_VERSION}"
+     ]
+@@ -183,6 +189,9 @@ android {
+   externalNativeBuild {
+     cmake {
+       path = file('src/main/CMakeLists.txt')
++      if (project.findProperty("rnllamaVulkan")?.toString() == "true") {
++        version = "3.31.6"
++      }
+     }
+   }
+   if (isRNLlamaBuildFromSource) {
+diff --git a/node_modules/llama.rn/android/src/main/CMakeLists.txt b/node_modules/llama.rn/android/src/main/CMakeLists.txt
+index f3178fd..ccb390b 100644
+--- a/node_modules/llama.rn/android/src/main/CMakeLists.txt
++++ b/node_modules/llama.rn/android/src/main/CMakeLists.txt
+@@ -149,6 +149,9 @@ endfunction()
+ build_rnllama_jni("rnllama_jni" "rnllama" "generic" "")
+ 
+ if (ANDROID_ABI AND ANDROID_ABI STREQUAL "arm64-v8a")
++    if (RNLLAMA_BUILD_FROM_SOURCE AND RNLLAMA_VULKAN)
++        build_rnllama_jni("rnllama_jni_vulkan" "rnllama_vulkan" "arm" "-march=armv8-a")
++    endif()
+     # ARM64 targets
+     # Removing fp16 for now as it leads to issues with some models like deepseek r1 distills
+     # https://github.com/mybigday/llama.rn/pull/110#issuecomment-2609918310
+diff --git a/node_modules/llama.rn/android/src/main/cmake/rnllama-vulkan.cmake b/node_modules/llama.rn/android/src/main/cmake/rnllama-vulkan.cmake
+new file mode 100644
+index 0000000..434f3e6
+--- /dev/null
++++ b/node_modules/llama.rn/android/src/main/cmake/rnllama-vulkan.cmake
+@@ -0,0 +1,23 @@
++# Use llama.cpp's matching backend and shader generator, but link into the
++# existing rnllama GGML registry rather than building a second GGML core.
++function(ggml_add_backend_library target)
++    add_library(${target} STATIC ${ARGN})
++    set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
++    target_include_directories(${target} PRIVATE ${RNLLAMA_INCLUDE_DIRS})
++endfunction()
++
++if (NOT DEFINED ENV{VULKAN_SDK})
++    message(FATAL_ERROR "RNLLAMA_VULKAN requires VULKAN_SDK (headers, SPIRV-Headers and glslc)")
++endif()
++set(Vulkan_INCLUDE_DIR "$ENV{VULKAN_SDK}/include")
++find_program(Vulkan_GLSLC_EXECUTABLE glslc REQUIRED
++    PATHS "$ENV{VULKAN_SDK}/bin" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
++find_package(SPIRV-Headers CONFIG REQUIRED
++    PATHS "$ENV{VULKAN_SDK}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
++set(SPIRV-Headers_DIR "${SPIRV-Headers_DIR}" CACHE PATH "Host SDK header package")
++
++add_subdirectory("${RNLLAMA_LLAMA_CPP_DIR}/ggml/src/ggml-vulkan"
++                 "${CMAKE_CURRENT_BINARY_DIR}/ggml-vulkan")
++# Upstream looks up the package but may get the SPIRV headers transitively
++# from a system install. Use the SDK's include directory explicitly.
++target_link_libraries(ggml-vulkan PRIVATE SPIRV-Headers::SPIRV-Headers)
+diff --git a/node_modules/llama.rn/android/src/main/java/com/rnllama/RNLlama.java b/node_modules/llama.rn/android/src/main/java/com/rnllama/RNLlama.java
+index 974f9bf..80ba843 100644
+--- a/node_modules/llama.rn/android/src/main/java/com/rnllama/RNLlama.java
++++ b/node_modules/llama.rn/android/src/main/java/com/rnllama/RNLlama.java
+@@ -205,6 +205,15 @@ public class RNLlama {
+           }
+         }
+ 
++        // Android encodes Vulkan 1.2 as (1 << 22) | (2 << 12).
++        if (!jniLoaded && BuildConfig.RNLLAMA_VULKAN_ENABLED && !hasAdreno
++            && context.getPackageManager().hasSystemFeature(
++                "android.hardware.vulkan.version", (1 << 22) | (2 << 12))
++            && tryLoadLibrary("rnllama_jni_vulkan")) {
++          jniLoaded = true;
++          loadedLib = "rnllama_jni_vulkan";
++        }
++
+         if (!jniLoaded && hasDotProd && hasI8mm) {
+           if (tryLoadLibrary("rnllama_jni_v8_2_dotprod_i8mm")) {
+             jniLoaded = true;
+diff --git a/node_modules/llama.rn/android/src/main/rnllama/CMakeLists.txt b/node_modules/llama.rn/android/src/main/rnllama/CMakeLists.txt
+index 0e8ace5..e04eaa5 100644
+--- a/node_modules/llama.rn/android/src/main/rnllama/CMakeLists.txt
++++ b/node_modules/llama.rn/android/src/main/rnllama/CMakeLists.txt
+@@ -58,6 +58,11 @@ function(build_rnllama_library target_name arch cpu_flags)
+ 
+     target_link_libraries(${target_name} PRIVATE ${LOG_LIB} android)
+ 
++    if (target_name STREQUAL "rnllama_vulkan")
++        target_link_libraries(${target_name} PRIVATE ggml-vulkan)
++        target_compile_definitions(${target_name} PRIVATE GGML_USE_VULKAN)
++    endif()
++
+     if (${arch} STREQUAL "generic")
+         target_compile_options(${target_name} PRIVATE -DGGML_CPU_GENERIC)
+     endif ()
+@@ -227,6 +232,10 @@ endfunction()
+ build_rnllama_library("rnllama" "generic" "")
+ 
+ if (ANDROID_ABI AND ANDROID_ABI STREQUAL "arm64-v8a")
++    if (RNLLAMA_VULKAN)
++        include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/rnllama-vulkan.cmake)
++        build_rnllama_library("rnllama_vulkan" "arm" "-march=armv8-a")
++    endif()
+     # ARM64 targets
+     build_rnllama_library("rnllama_v8" "arm" "-march=armv8-a")
+     build_rnllama_library("rnllama_v8_2" "arm" "-march=armv8.2-a")

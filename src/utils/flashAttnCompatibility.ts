@@ -8,7 +8,13 @@ import {CacheType} from './types';
 import {getAvailableDevices} from './deviceSelection';
 
 export type FlashAttnType = 'auto' | 'on' | 'off';
-export type BackendType = 'metal' | 'opencl' | 'hexagon' | 'cpu' | 'blas';
+export type BackendType =
+  | 'metal'
+  | 'opencl'
+  | 'vulkan'
+  | 'hexagon'
+  | 'cpu'
+  | 'blas';
 
 /**
  * Determines the backend type based ONLY on the devices array
@@ -37,10 +43,8 @@ export async function inferBackendType(
       return 'hexagon';
     }
 
-    // Any other device on Android is assumed to be GPU (OpenCL/Vulkan)
-    // (e.g., "Adreno 730", "Mali-G78", etc.)
     if (Platform.OS === 'android') {
-      return 'opencl';
+      return /^Vulkan\d+$/.test(primaryDevice) ? 'vulkan' : 'opencl';
     }
 
     // Fallback to cpu for unknown devices (on iOS)

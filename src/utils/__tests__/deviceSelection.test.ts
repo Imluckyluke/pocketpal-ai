@@ -1,7 +1,12 @@
 import {Platform} from 'react-native';
 import {getBackendDevicesInfo} from 'llama.rn';
 
-import {getDeviceOptions, resolveDeviceSelection} from '../deviceSelection';
+import {
+  getDeviceOptions,
+  isGpuAvailable,
+  resolveDeviceSelection,
+  validateModelQuantizationForDevice,
+} from '../deviceSelection';
 
 const discover = getBackendDevicesInfo as jest.Mock;
 const device = (deviceName: string) => ({
@@ -9,6 +14,44 @@ const device = (deviceName: string) => ({
   type: 'accel',
   deviceName,
   maxMemorySize: 0,
+});
+
+describe('Vulkan device selection', () => {
+  const originalOS = Platform.OS;
+  const mali = {...device('Vulkan0'), type: 'igpu', backend: 'Vulkan'};
+
+  beforeEach(() => {
+    Platform.OS = 'android';
+    discover.mockReset().mockResolvedValue([mali]);
+  });
+
+  afterEach(() => {
+    Platform.OS = originalOS;
+  });
+
+  it('lists an integrated GPU and permits Q4_K_M', async () => {
+    expect(await isGpuAvailable()).toBe(true);
+    const options = await getDeviceOptions();
+    expect(options.map(o => o.id)).toEqual(['cpu', 'gpu']);
+    expect(options[1]).toMatchObject({
+      label: 'GPU (Vulkan)',
+      devices: ['Vulkan0'],
+      n_gpu_layers: 99,
+    });
+    expect(
+      validateModelQuantizationForDevice('Qwen3.5-4B-Q4_K_M.gguf', options[1]),
+    ).toEqual({valid: true});
+  });
+
+  it('keeps the GPU override only when the backend still exists', async () => {
+    const selection = {devices: ['Vulkan0'], n_gpu_layers: 20};
+    expect(await resolveDeviceSelection(selection)).toEqual(selection);
+    discover.mockResolvedValue([]);
+    expect(await resolveDeviceSelection(selection)).toEqual({
+      devices: ['CPU'],
+      n_gpu_layers: 0,
+    });
+  });
 });
 
 describe('Hexagon device selection', () => {

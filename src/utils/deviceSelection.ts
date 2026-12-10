@@ -45,6 +45,14 @@ function selectHexagonDevice(devices: NativeBackendDeviceInfo[]) {
   );
 }
 
+export function isVulkanDevice(device: NativeBackendDeviceInfo): boolean {
+  return (
+    device.backend?.toLowerCase() === 'vulkan' &&
+    (device.type === 'gpu' || device.type === 'igpu') &&
+    Boolean(device.deviceName)
+  );
+}
+
 export async function resolveDeviceSelection(selection: {
   devices?: string[];
   n_gpu_layers?: number;
@@ -61,12 +69,17 @@ export async function resolveDeviceSelection(selection: {
   }
   if (
     Platform.OS !== 'android' ||
-    !snapshot.devices?.some(name => name.startsWith('HTP'))
+    !snapshot.devices?.some(name => /^(HTP|Vulkan)/.test(name))
   ) {
     return snapshot;
   }
 
-  const device = selectHexagonDevice(await getAvailableDevices());
+  const devices = await getAvailableDevices();
+  const device = snapshot.devices.some(name => name.startsWith('HTP'))
+    ? selectHexagonDevice(devices)
+    : devices.find(
+        d => isVulkanDevice(d) && snapshot.devices?.includes(d.deviceName),
+      );
   return device
     ? {...snapshot, devices: [device.deviceName]}
     : {devices: ['CPU'], n_gpu_layers: 0};
@@ -128,7 +141,9 @@ export async function getDeviceOptions(): Promise<DeviceOption[]> {
   // Android: Build options based on available devices
   const devices = await getAvailableDevices();
   const hexagonDevice = selectHexagonDevice(devices);
-  const gpuDev = devices.find(d => d.type === 'gpu');
+  const gpuDev =
+    devices.find(d => d.type === 'gpu' && !isVulkanDevice(d)) ??
+    devices.find(isVulkanDevice);
 
   // Option 1: CPU (always available, recommended for reliability)
   // CPU supports all flash attention types
@@ -144,17 +159,19 @@ export async function getDeviceOptions(): Promise<DeviceOption[]> {
     platform: 'android',
   });
 
-  // Option 2: GPU/OpenCL (if available)
+  // Option 2: GPU (if available)
   if (gpuDev) {
-    // According to FLASH_ATTN.md Matrix 1: OpenCL only supports 'off' flash attention
+    const vulkan = isVulkanDevice(gpuDev);
     options.push({
       id: 'gpu',
-      label: `GPU (OpenCL)`,
-      description: 'OpenCL GPU acceleration (Only for Q4_0/Q6_K models)',
-      devices: [gpuDev.deviceName!],
+      label: vulkan ? 'GPU (Vulkan)' : 'GPU (OpenCL)',
+      description: vulkan
+        ? 'Vulkan GPU acceleration'
+        : 'OpenCL GPU acceleration (Only for Q4_0/Q6_K models)',
+      devices: [gpuDev.deviceName],
       n_gpu_layers: 99,
-      default_flash_attn_type: 'off', // Required for OpenCL
-      valid_flash_attn_types: ['off'], // OpenCL only supports 'off'
+      default_flash_attn_type: 'off',
+      valid_flash_attn_types: ['off'],
       tag: 'Fastest',
       platform: 'android',
       deviceInfo: gpuDev,
@@ -247,7 +264,10 @@ export function validateModelQuantizationForDevice(
   if (Platform.OS === 'android') {
     // If using GPU (OpenCL) or Auto (which may use OpenCL)
     const mayUseOpenCL =
-      deviceOption.id === 'gpu' ||
+      (deviceOption.id === 'gpu' &&
+        !(
+          deviceOption.deviceInfo && isVulkanDevice(deviceOption.deviceInfo)
+        )) ||
       (deviceOption.id === 'auto' && deviceOption.n_gpu_layers > 0);
 
     if (mayUseOpenCL) {
@@ -310,11 +330,11 @@ export async function isHexagonAvailable(): Promise<boolean> {
 }
 
 /**
- * Check if GPU (OpenCL) is available on this device
+ * Check if an Android GPU backend is available on this device
  */
 export async function isGpuAvailable(): Promise<boolean> {
   const devices = await getAvailableDevices();
-  return devices.some(d => d.type === 'gpu');
+  return devices.some(d => d.type === 'gpu' || isVulkanDevice(d));
 }
 
 /**

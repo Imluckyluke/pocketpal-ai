@@ -88,8 +88,13 @@ import {type AvailableLanguage, languageDisplayNames, t} from '../../locales';
 import {asrTierHint, asrTierLabel} from '../../utils/asrTierLabel';
 import {checkGpuSupport} from '../../utils/deviceCapabilities';
 import {exportLegacyChatSessions} from '../../utils/exportUtils';
-import {getDeviceOptions, DeviceOption} from '../../utils/deviceSelection';
 import {
+  getDeviceOptions,
+  DeviceOption,
+  isVulkanDevice,
+} from '../../utils/deviceSelection';
+import {
+  type BackendType,
   inferBackendType,
   getAllowedCacheTypeKOptions,
   getAllowedCacheTypeVOptions,
@@ -126,9 +131,9 @@ export const SettingsScreen: React.FC = observer(() => {
   const [showSearchKeySheet, setShowSearchKeySheet] = useState(false);
   const [gpuSupported, setGpuSupported] = useState(false);
   const [deviceOptions, setDeviceOptions] = useState<DeviceOption[]>([]);
-  const [currentBackend, setCurrentBackend] = useState<
-    'metal' | 'opencl' | 'hexagon' | 'cpu' | 'blas'
-  >(Platform.OS === 'ios' ? 'metal' : 'cpu');
+  const [currentBackend, setCurrentBackend] = useState<BackendType>(
+    Platform.OS === 'ios' ? 'metal' : 'cpu',
+  );
   const debouncedUpdateStore = useRef(
     debounce((value: number) => {
       modelStore.setNContext(value);
@@ -332,6 +337,12 @@ export const SettingsScreen: React.FC = observer(() => {
 
   const handleDeviceSelect = (option: DeviceOption) => {
     modelStore.setDevices(option.devices);
+    if (option.deviceInfo && isVulkanDevice(option.deviceInfo)) {
+      modelStore.setNoGpuDevices(false);
+      if (!modelStore.contextInitParams.n_gpu_layers) {
+        modelStore.setNGPULayers(option.n_gpu_layers);
+      }
+    }
 
     // Only update flash attention if current value is not valid for the selected device
     const currentFlashAttn =
@@ -432,6 +443,7 @@ export const SettingsScreen: React.FC = observer(() => {
                 {/* OpenCL quantization note for Android */}
                 {Platform.OS === 'android' &&
                   gpuSupported &&
+                  currentBackend === 'opencl' &&
                   (modelStore.contextInitParams.n_gpu_layers ?? 0) > 0 && (
                     <View>
                       <Text variant="labelSmall" style={styles.textDescription}>

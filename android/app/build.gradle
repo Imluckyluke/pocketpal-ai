@@ -93,7 +93,10 @@ android {
         versionCode 163
         versionName "1.25.1"
         ndk {
-            abiFilters "arm64-v8a", "x86_64"
+            abiFilters "arm64-v8a"
+            if (providers.gradleProperty('pocketpalVulkanTest').orNull != 'true') {
+                abiFilters "x86_64"
+            }
         }
     }
     externalNativeBuild {
@@ -175,6 +178,9 @@ android {
         prod {
             dimension "distribution"
             // applicationId stays as defaultConfig: com.pocketpalai
+            if (providers.gradleProperty('pocketpalVulkanTest').orNull == 'true') {
+                applicationIdSuffix '.vulkan'
+            }
         }
         e2e {
             dimension "distribution"
@@ -272,4 +278,3 @@ project.ext.vectoricons = [
 ]
 
 apply from: file("../../node_modules/react-native-vector-icons/fonts.gradle")
-
